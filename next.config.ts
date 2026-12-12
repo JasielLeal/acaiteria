@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
+    // Para caber a importação de um backup grande.
+    serverActions: { bodySizeLimit: "8mb" },
   },
   cacheComponents: true,
   partialPrefetching: true,

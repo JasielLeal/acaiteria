@@ -1,36 +1,61 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Açaí da Casa
 
-## Getting Started
+Sistema para uma açaiteria com 1 ou 2 atendentes. Funciona no computador, no tablet e no celular.
 
-First, run the development server:
+## Como abrir
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Os dados ficam em um banco **PostgreSQL**. Crie o arquivo `.env.local` na pasta do projeto:
+
+```
+DATABASE_URL="postgresql://usuario:senha@servidor/banco?sslmode=verify-full"
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Depois:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install       # só na primeira vez
+npm run db:setup  # cria as tabelas (pode repetir, não apaga nada)
+npm run build
+npm run start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Abra http://localhost:3000. Precisa de internet para registrar vendas.
 
-## Learn More
+## Perfis de acesso
 
-To learn more about Next.js, take a look at the following resources:
+| Perfil | O que acessa |
+|---|---|
+| Atendente | Nova venda e as vendas do dia. Pode abrir o caixa para vender. |
+| Administrador | Tudo, incluindo cancelar vendas, dar desconto, fechar caixa e cadastrar usuários. |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Cada pessoa entra com **usuário e senha** (mínimo de 6 caracteres). Na primeira abertura o sistema pede para criar o administrador. As atendentes são cadastradas em **Ajustes → Usuários e acesso**. O administrador sai sozinho após 10 minutos parado.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Guarde a senha do administrador: não há recuperação. No aparelho do balcão, não deixe o navegador salvar essa senha. O backup não leva usuários nem senhas. Cadastrar um segundo administrador evita ficar sem acesso.
 
-## Deploy on Vercel
+## Primeiros passos
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. **Ajustes:** nome da loja, usuários, meta diária e fidelidade.
+2. **Cardápio:** confira preços e complementos (os que vêm prontos são só exemplos).
+3. **Estoque:** coloque as quantidades reais e o mínimo de cada insumo.
+4. **Caixa:** abra com o troco que está na gaveta e comece a vender.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Para conhecer antes, use **Carregar exemplo** na tela inicial e depois **Ajustes → Apagar tudo**.
+
+## Rotina do dia
+
+| Quando | O que fazer |
+|---|---|
+| Ao abrir | Abrir o caixa |
+| A cada cliente | Nova venda (tecla `N`) → complementos → Cobrar (a venda já entra no caixa) |
+| Ao pagar uma conta | Caixa → Despesa |
+| Ao fechar | Contar a gaveta → Fechar caixa |
+| Toda semana | Ajustes → Baixar backup |
+
+## Dados e segurança
+
+- Tudo fica no banco, então vários aparelhos veem as mesmas vendas (a tela se atualiza a cada 30 segundos e ao voltar para ela).
+- Preços, permissões, estoque e fidelidade são conferidos no servidor. A atendente não recebe dados de caixa, despesas ou estoque.
+- A tela do administrador carrega os últimos 120 dias. O banco guarda tudo.
+- O arquivo de backup em Ajustes cobre esses 120 dias e não leva usuários. **Restaurar um arquivo substitui o banco inteiro**, inclusive o histórico mais antigo. Para cópia completa, use o backup do próprio provedor do banco.
+
+O sistema não emite nota fiscal nem processa pagamentos; ele só registra a forma de pagamento usada.
