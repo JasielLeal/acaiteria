@@ -132,3 +132,22 @@ create table if not exists expenses (
   session_id text references register_sessions (id) on delete set null
 );
 create index if not exists expenses_created_at on expenses (created_at);
+
+-- Venda no peso: o preço do produto de açaí passa a ser o do quilo.
+-- Roda uma vez só, na atualização de um banco que vendia por tamanho.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = current_schema() and table_name = 'sale_items' and column_name = 'grams') then
+    alter table sale_items add column grams int not null default 0 check (grams >= 0);
+    if exists (select 1 from products where category = 'acai') then
+      -- Os tamanhos antigos saem da venda (o preço deles era por copo).
+      update products set active = false where category = 'acai';
+      insert into products (id, name, category, price) values ('p-peso', 'Açaí no peso', 'acai', 0)
+        on conflict (id) do nothing;
+    end if;
+  end if;
+end $$;
+
+alter table settings add column if not exists loyalty_grams int not null default 500 check (loyalty_grams > 0);
+alter table toppings alter column price set default 0;

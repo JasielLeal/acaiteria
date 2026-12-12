@@ -35,7 +35,7 @@ Guarde a senha do administrador: não há recuperação. No aparelho do balcão,
 ## Primeiros passos
 
 1. **Ajustes:** nome da loja, usuários, meta diária e fidelidade.
-2. **Cardápio:** confira preços e complementos (os que vêm prontos são só exemplos).
+2. **Cardápio:** informe o preço do quilo do açaí e confira os demais itens (os que vêm prontos são só exemplos).
 3. **Estoque:** coloque as quantidades reais e o mínimo de cada insumo.
 4. **Caixa:** abra com o troco que está na gaveta e comece a vender.
 
@@ -46,10 +46,16 @@ Para conhecer antes, use **Carregar exemplo** na tela inicial e depois **Ajustes
 | Quando | O que fazer |
 |---|---|
 | Ao abrir | Abrir o caixa |
-| A cada cliente | Nova venda (tecla `N`) → complementos → Cobrar (a venda já entra no caixa) |
+| A cada cliente | Nova venda (tecla `N`) → Açaí → digitar o peso → Cobrar (a venda já entra no caixa) |
 | Ao pagar uma conta | Caixa → Despesa |
 | Ao fechar | Contar a gaveta → Fechar caixa |
 | Toda semana | Ajustes → Baixar backup |
+
+## Venda no peso
+
+O açaí é cobrado por quilo: pese o copo já montado (com a tara descontada na balança) e digite os gramas. Os complementos entram no peso; marcar quais foram é opcional e serve para estoque e relatório. Bebidas e outros itens continuam por unidade.
+
+Quem já usava o sistema com tamanhos precisa rodar `npm run db:setup` antes de abrir a versão nova: os tamanhos antigos saem da venda e aparece o item **Açaí no peso**, sem preço, para o administrador preencher no Cardápio.
 
 ## Dados e segurança
 

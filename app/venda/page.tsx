@@ -8,8 +8,9 @@ import { Receipt } from "@/components/sales";
 import { Button, Card, Empty, Field, IconButton, Modal, Money, MoneyInput, PageHeader, Segmented, buttonClass, cx, toast } from "@/components/ui";
 import { useIsAdmin } from "@/lib/auth";
 import { PAYMENT, money } from "@/lib/format";
-import { createSale, openSession, rewardValue, uid, usePending, useData } from "@/lib/store";
+import { createSale, openSession, uid, usePending, useData } from "@/lib/store";
 import type { Category, PaymentMethod, Product, Sale, SaleItem } from "@/lib/types";
+import { MAX_GRAMS, itemName, rewardValue, weighedPrice, weighedStockUse } from "@/lib/weight";
 
 function Stepper({ value, onChange, label, min = 1 }: { value: number; onChange: (n: number) => void; label: string; min?: number }) {
   return (
@@ -27,84 +28,68 @@ function Stepper({ value, onChange, label, min = 1 }: { value: number; onChange:
   );
 }
 
-function Customize({ product, onAdd, onClose }: { product: Product; onAdd: (item: SaleItem) => void; onClose: () => void }) {
-  const { toppings } = useData();
+function Weigh({ product, onAdd, onClose }: { product: Product; onAdd: (item: SaleItem) => void; onClose: () => void }) {
+  const { toppings, stock } = useData();
+  const [weight, setWeight] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
+  const [tried, setTried] = useState(false);
 
-  // A ordem de escolha define quais entram na cota grátis.
-  const chosen: { id: string; name: string; price: number; stockId: string | null; portion: number }[] = [];
-  let free = product.freeToppings;
-  for (const id of selected) {
-    const t = toppings.find((x) => x.id === id);
-    if (!t) continue;
-    const isFree = !t.premium && free > 0;
-    if (isFree) free--;
-    chosen.push({ id: t.id, name: t.name, price: isFree ? 0 : t.price, stockId: t.stockId, portion: t.portion });
-  }
-  const unit = product.price + chosen.reduce((s, c) => s + c.price, 0);
+  const grams = Number(weight);
+  const valid = grams >= 1 && grams <= MAX_GRAMS;
+  const price = valid ? weighedPrice(product.price, grams) : 0;
+  const chosen = toppings.filter((t) => selected.includes(t.id));
+  const active = toppings.filter((t) => t.active);
 
-  const add = () =>
+  const add = () => {
+    setTried(true);
+    if (!valid) return;
     onAdd({
       key: uid(),
       productId: product.id,
       name: product.name,
       category: product.category,
-      qty,
-      basePrice: product.price,
-      unitPrice: unit,
-      toppings: chosen.map((c) => ({ id: c.id, name: c.name, price: c.price })),
+      qty: 1,
+      grams,
+      basePrice: price,
+      unitPrice: price,
+      toppings: chosen.map((t) => ({ id: t.id, name: t.name })),
       note: note.trim(),
-      stockUse: [...product.stockUse, ...chosen.flatMap((c) => (c.stockId ? [{ stockId: c.stockId, qty: c.portion }] : []))],
+      // Só para a tela: a atendente não recebe o estoque, e o servidor recalcula a baixa.
+      stockUse: weighedStockUse(product.stockUse, grams, (id) => stock.find((s) => s.id === id)?.unit),
     });
+  };
 
   return (
-    <Modal
-      title={product.name}
-      onClose={onClose}
-      footer={
-        <>
-          <span className="mr-auto">
-            <Stepper label="quantidade" value={qty} onChange={setQty} />
-          </span>
-          <Button onClick={add}>Adicionar · {money(unit * qty)}</Button>
-        </>
-      }
-    >
-      {[false, true].map((premium) => {
-        const list = toppings.filter((t) => t.active && t.premium === premium);
-        if (!list.length) return null;
-        return (
-          <fieldset key={String(premium)}>
-            <legend className="mb-2 text-sm font-semibold">
-              {premium ? "Adicionais premium" : "Complementos"}
-              <span className="ml-2 font-normal text-muted" aria-live="polite">
-                {premium ? "sempre cobrados" : free > 0 ? `${free} grátis restante(s)` : "cota grátis usada"}
-              </span>
-            </legend>
-            <div className="grid grid-cols-2 gap-2">
-              {list.map((t) => {
-                const picked = chosen.find((c) => c.id === t.id);
-                const price = picked ? picked.price : !premium && free > 0 ? 0 : t.price;
-                return (
-                  <label key={t.id} className={cx("flex min-h-14 items-center gap-2 rounded-2xl border px-3 text-sm transition has-focus-visible:outline-3 has-focus-visible:outline-accent-2", picked ? "border-accent bg-accent-soft" : "border-line")}>
-                    <input type="checkbox" className="sr-only" checked={!!picked} onChange={() => setSelected(picked ? selected.filter((i) => i !== t.id) : [...selected, t.id])} />
-                    <span aria-hidden className={cx("grid size-5 shrink-0 place-items-center rounded-md border", picked ? "border-accent bg-accent text-white" : "border-muted")}>
-                      {picked && <Check className="size-3.5" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block font-semibold">{t.name}</span>
-                      <span className="block text-xs text-muted">{price ? `+ ${money(price)}` : "Grátis"}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        );
-      })}
-      <Field label="Observação (opcional)" hint="Ex.: sem banana, bem cremoso">
+    <Modal title={product.name} onClose={onClose} footer={<Button onClick={add}>Adicionar{valid && ` · ${money(price)}`}</Button>}>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <Field label="Peso em gramas" hint={valid ? `${grams} g × ${money(product.price)}/kg = ${money(price)}` : `Digite o que a balança mostra. ${money(product.price)} o quilo.`} error={tried && !valid ? `Informe o peso, de 1 a ${MAX_GRAMS} g.` : undefined}>
+          {(p) => <input {...p} autoFocus inputMode="numeric" autoComplete="off" value={weight} onChange={(e) => setWeight(e.target.value.replace(/\D/g, "").slice(0, 4))} />}
+        </Field>
+      </form>
+      {active.length > 0 && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">
+            Complementos
+            <span className="ml-2 font-normal text-muted">opcional, já estão no peso</span>
+          </legend>
+          <div className="grid grid-cols-2 gap-2">
+            {active.map((t) => {
+              const picked = selected.includes(t.id);
+              return (
+                <label key={t.id} className={cx("flex min-h-14 items-center gap-2 rounded-2xl border px-3 text-sm transition has-focus-visible:outline-3 has-focus-visible:outline-accent-2", picked ? "border-accent bg-accent-soft" : "border-line")}>
+                  <input type="checkbox" className="sr-only" checked={picked} onChange={() => setSelected(picked ? selected.filter((i) => i !== t.id) : [...selected, t.id])} />
+                  <span aria-hidden className={cx("grid size-5 shrink-0 place-items-center rounded-md border", picked ? "border-accent bg-accent text-white" : "border-muted")}>
+                    {picked && <Check className="size-3.5" />}
+                  </span>
+                  <span className="min-w-0 font-semibold">{t.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      <Field label="Observação (opcional)">
         {(p) => <input {...p} value={note} maxLength={80} onChange={(e) => setNote(e.target.value)} />}
       </Field>
     </Modal>
@@ -129,8 +114,9 @@ function Checkout({ items, onDone, onClose }: { items: SaleItem[]; onDone: (sale
   const isNew = customerId === "novo";
   const customer = customers.find((c) => c.id === customerId) ?? null;
   const subtotal = items.reduce((t, i) => t + i.unitPrice * i.qty, 0);
-  const canRedeem = settings.loyaltyEnabled && !!customer && customer.stamps >= settings.loyaltyGoal && rewardValue(items) > 0;
-  const total = Math.max(0, subtotal - discount - (redeem && canRedeem ? rewardValue(items) : 0));
+  const reward = rewardValue(items, settings.loyaltyGrams);
+  const canRedeem = settings.loyaltyEnabled && !!customer && customer.stamps >= settings.loyaltyGoal && reward > 0;
+  const total = Math.max(0, subtotal - discount - (redeem && canRedeem ? reward : 0));
   const short = payment === "dinheiro" && received > 0 && received < total;
   const nameError = tried && isNew && !name.trim() ? "Informe o nome para cadastrar." : undefined;
 
@@ -139,7 +125,7 @@ function Checkout({ items, onDone, onClose }: { items: SaleItem[]; onDone: (sale
     if (short || (isNew && !name.trim())) return;
     const sale = await createSale({
       id: saleId,
-      items: items.map((i) => ({ productId: i.productId, qty: i.qty, toppingIds: i.toppings.map((t) => t.id), note: i.note })),
+      items: items.map((i) => ({ productId: i.productId, qty: i.qty, grams: i.grams, toppingIds: i.toppings.map((t) => t.id), note: i.note })),
       discount,
       payment,
       received,
@@ -210,7 +196,7 @@ function Checkout({ items, onDone, onClose }: { items: SaleItem[]; onDone: (sale
         <label className="flex min-h-14 items-center gap-3 rounded-2xl bg-good-soft px-4 text-sm font-semibold text-good">
           <input type="checkbox" className="size-5 accent-accent" checked={redeem} onChange={(e) => setRedeem(e.target.checked)} />
           <Gift className="size-5" aria-hidden />
-          Resgatar açaí grátis ({money(rewardValue(items))})
+          Resgatar açaí grátis, até {settings.loyaltyGrams} g ({money(reward)})
         </label>
       )}
       {admin && (
@@ -244,7 +230,7 @@ export default function NewSalePage() {
       const existing = current.find((i) => i.productId === p.id && !i.toppings.length && !i.note);
       return existing
         ? current.map((i) => (i === existing ? { ...i, qty: i.qty + 1 } : i))
-        : [...current, { key: uid(), productId: p.id, name: p.name, category: p.category, qty: 1, basePrice: p.price, unitPrice: p.price, toppings: [], note: "", stockUse: p.stockUse }];
+        : [...current, { key: uid(), productId: p.id, name: p.name, category: p.category, qty: 1, grams: 0, basePrice: p.price, unitPrice: p.price, toppings: [], note: "", stockUse: p.stockUse }];
     });
     toast(`${p.name} adicionado`);
   };
@@ -268,13 +254,17 @@ export default function NewSalePage() {
         {cart.map((i) => (
           <li key={i.key} className={cx("py-3", leaving.includes(i.key) ? "leave" : "enter-item")}>
             <div className="flex justify-between gap-2 font-semibold">
-              <span>{i.name}</span>
+              <span>{itemName(i)}</span>
               <span className="tabular-nums">{money(i.unitPrice * i.qty)}</span>
             </div>
             {i.toppings.length > 0 && <p className="text-sm text-muted">{i.toppings.map((t) => t.name).join(", ")}</p>}
             {i.note && <p className="text-sm text-muted">Obs.: {i.note}</p>}
-            <div className="mt-2 flex items-center justify-between">
-              <Stepper label={i.name} value={i.qty} onChange={(qty) => setCart(cart.map((x) => (x.key === i.key ? { ...x, qty } : x)))} />
+            <div className="mt-2 flex items-center justify-end">
+              {!i.grams && (
+                <span className="mr-auto">
+                  <Stepper label={i.name} value={i.qty} onChange={(qty) => setCart(cart.map((x) => (x.key === i.key ? { ...x, qty } : x)))} />
+                </span>
+              )}
               <IconButton label={`Remover ${i.name}`} onClick={() => remove(i)}>
                 <Trash2 className="size-4" aria-hidden />
               </IconButton>
@@ -297,7 +287,7 @@ export default function NewSalePage() {
 
   return (
     <>
-      <PageHeader title="Nova venda" subtitle="Escolha o tamanho, monte os complementos e cobre." />
+      <PageHeader title="Nova venda" subtitle="Pese o açaí, adicione o que mais vier e cobre." />
       {!session && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-warn-soft p-4 text-sm font-semibold text-warn">
           <Wallet className="size-5" aria-hidden />
@@ -328,14 +318,14 @@ export default function NewSalePage() {
                 const Icon = p.category === "bebida" ? CupSoda : IceCreamBowl;
                 return (
                   <li key={p.id} className="enter-item" style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}>
-                    <button type="button" onClick={() => (p.category === "acai" ? setCustom(p) : addSimple(p))} className="flex h-full min-h-36 w-full flex-col items-start justify-between gap-3 rounded-3xl border border-line bg-surface p-4 text-left transition hover:border-accent active:scale-[0.97]">
+                    <button type="button" disabled={!p.price} onClick={() => (p.category === "acai" ? setCustom(p) : addSimple(p))} className="flex h-full min-h-36 w-full flex-col items-start justify-between gap-3 rounded-3xl border border-line bg-surface p-4 text-left transition hover:border-accent active:scale-[0.97] disabled:opacity-60">
                       <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent-text" aria-hidden>
                         <Icon className="size-6" />
                       </span>
                       <span>
                         <span className="block font-semibold">{p.name}</span>
-                        <span className="block text-lg font-bold tabular-nums">{money(p.price)}</span>
-                        {p.category === "acai" && <span className="block text-xs text-muted">{p.freeToppings} complementos grátis</span>}
+                        <span className="block text-lg font-bold tabular-nums">{p.price ? `${money(p.price)}${p.category === "acai" ? "/kg" : ""}` : "Sem preço"}</span>
+                        {!p.price && <span className="block text-xs text-muted">Defina no cardápio</span>}
                       </span>
                     </button>
                   </li>
@@ -368,7 +358,7 @@ export default function NewSalePage() {
         </Modal>
       )}
       {custom && (
-        <Customize
+        <Weigh
           product={custom}
           onClose={() => setCustom(null)}
           onAdd={(item) => {

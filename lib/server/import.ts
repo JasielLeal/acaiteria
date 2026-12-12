@@ -13,7 +13,7 @@ export async function replaceBusinessData(db: PoolClient, data: Data) {
   await db.query("truncate sale_items, sales, expenses, movements, register_sessions, customers, toppings, products, stock_items, settings restart identity");
 
   const s = data.settings;
-  await db.query("insert into settings (shop_name, daily_goal, loyalty_enabled, loyalty_goal) values ($1, $2, $3, $4)", [s.shopName, s.dailyGoal, s.loyaltyEnabled, Math.max(2, s.loyaltyGoal)]);
+  await db.query("insert into settings (shop_name, daily_goal, loyalty_enabled, loyalty_goal, loyalty_grams) values ($1, $2, $3, $4, $5)", [s.shopName, s.dailyGoal, s.loyaltyEnabled, Math.max(2, s.loyaltyGoal), s.loyaltyGrams ?? 500]);
 
   // Uma inserção por tabela (via JSON) para não fazer milhares de idas ao banco.
   const insert = async (table: string, columns: string, rows: object[]) => {
@@ -23,9 +23,9 @@ export async function replaceBusinessData(db: PoolClient, data: Data) {
   await insert("stock_items", "id, name, unit, qty, min", data.stock);
   const stockIds = new Set(data.stock.map((x) => x.id));
   for (const p of data.products)
-    await db.query("insert into products (id, name, category, price, free_toppings, stock_use, active) values ($1,$2,$3,$4,$5,$6,$7)", [p.id, p.name, p.category, p.price, p.freeToppings, json(p.stockUse), p.active]);
+    await db.query("insert into products (id, name, category, price, stock_use, active) values ($1,$2,$3,$4,$5,$6)", [p.id, p.name, p.category, p.price, json(p.stockUse), p.active]);
   for (const t of data.toppings)
-    await db.query("insert into toppings (id, name, price, premium, stock_id, portion, active) values ($1,$2,$3,$4,$5,$6,$7)", [t.id, t.name, t.price, t.premium, t.stockId && stockIds.has(t.stockId) ? t.stockId : null, t.portion, t.active]);
+    await db.query("insert into toppings (id, name, stock_id, portion, active) values ($1,$2,$3,$4,$5)", [t.id, t.name, t.stockId && stockIds.has(t.stockId) ? t.stockId : null, t.portion, t.active]);
   await insert("customers", "id, name, phone, stamps", data.customers);
 
   await insert("register_sessions", "id, opened_at, opened_by, opening_cash, closed_at, counted_cash, expected_cash", data.sessions.map((r) => ({
@@ -42,8 +42,8 @@ export async function replaceBusinessData(db: PoolClient, data: Data) {
     status: v.status === "cancelada" ? "cancelada" : "concluida", attendant: v.attendant, session_id: known(sessionIds, v.sessionId),
     customer_id: known(customerIds, v.customerId), customer_name: v.customerName, stamps_delta: v.stampsDelta,
   })));
-  await insert("sale_items", "sale_id, position, key, product_id, name, category, qty, base_price, unit_price, toppings, note, stock_use", data.sales.flatMap((v) => v.items.map((i, position) => ({
-    sale_id: v.id, position, key: i.key, product_id: i.productId, name: i.name, category: i.category, qty: i.qty, base_price: i.basePrice,
+  await insert("sale_items", "sale_id, position, key, product_id, name, category, qty, grams, base_price, unit_price, toppings, note, stock_use", data.sales.flatMap((v) => v.items.map((i, position) => ({
+    sale_id: v.id, position, key: i.key, product_id: i.productId, name: i.name, category: i.category, qty: i.qty, grams: i.grams ?? 0, base_price: i.basePrice,
     unit_price: i.unitPrice, toppings: i.toppings, note: i.note, stock_use: i.stockUse,
   }))));
   await insert("expenses", "id, created_at, description, category, amount, from_drawer, session_id", data.expenses.map((e) => ({

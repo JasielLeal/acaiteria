@@ -1,18 +1,6 @@
-import type { Data, Product, Sale, SaleItem, PaymentMethod } from "./types";
+import type { Data, Sale, SaleItem, PaymentMethod } from "./types";
 import { daysAgo } from "./format";
-
-const acai = (id: string, name: string, price: number, liters: number, cup: string, free: number): Product => ({
-  id,
-  name,
-  category: "acai",
-  price,
-  freeToppings: free,
-  active: true,
-  stockUse: [
-    { stockId: "s-acai", qty: liters },
-    { stockId: cup, qty: 1 },
-  ],
-});
+import { weighedPrice, weighedStockUse } from "./weight";
 
 /** Cardápio inicial de exemplo. Tudo pode ser editado no próprio sistema. */
 export function initialData(): Data {
@@ -23,30 +11,37 @@ export function initialData(): Data {
       dailyGoal: 60000,
       loyaltyEnabled: true,
       loyaltyGoal: 10,
+      loyaltyGrams: 500,
     },
     users: [],
     products: [
-      acai("p-300", "Açaí 300 ml", 1400, 0.3, "s-copo300", 3),
-      acai("p-500", "Açaí 500 ml", 1900, 0.5, "s-copo500", 3),
-      acai("p-700", "Açaí 700 ml", 2500, 0.7, "s-copo700", 4),
-      { id: "p-agua", name: "Água 500 ml", category: "bebida", price: 300, freeToppings: 0, active: true, stockUse: [{ stockId: "s-agua", qty: 1 }] },
-      { id: "p-refri", name: "Refrigerante lata", category: "bebida", price: 600, freeToppings: 0, active: true, stockUse: [{ stockId: "s-refri", qty: 1 }] },
+      {
+        id: "p-peso",
+        name: "Açaí no peso",
+        category: "acai",
+        price: 4500,
+        active: true,
+        stockUse: [
+          { stockId: "s-acai", qty: 0.7 },
+          { stockId: "s-copo", qty: 1 },
+        ],
+      },
+      { id: "p-agua", name: "Água 500 ml", category: "bebida", price: 300, active: true, stockUse: [{ stockId: "s-agua", qty: 1 }] },
+      { id: "p-refri", name: "Refrigerante lata", category: "bebida", price: 600, active: true, stockUse: [{ stockId: "s-refri", qty: 1 }] },
     ],
     toppings: [
-      { id: "t-granola", name: "Granola", price: 200, premium: false, stockId: "s-granola", portion: 30, active: true },
-      { id: "t-banana", name: "Banana", price: 200, premium: false, stockId: "s-banana", portion: 0.5, active: true },
-      { id: "t-morango", name: "Morango", price: 300, premium: false, stockId: "s-morango", portion: 40, active: true },
-      { id: "t-leitepo", name: "Leite em pó", price: 200, premium: false, stockId: "s-leitepo", portion: 20, active: true },
-      { id: "t-pacoca", name: "Paçoca", price: 200, premium: false, stockId: "s-pacoca", portion: 1, active: true },
-      { id: "t-condensado", name: "Leite condensado", price: 200, premium: false, stockId: "s-condensado", portion: 30, active: true },
-      { id: "t-nutella", name: "Nutella", price: 500, premium: true, stockId: "s-nutella", portion: 30, active: true },
-      { id: "t-ninho", name: "Creme de ninho", price: 400, premium: true, stockId: "s-ninho", portion: 30, active: true },
+      { id: "t-granola", name: "Granola", stockId: "s-granola", portion: 30, active: true },
+      { id: "t-banana", name: "Banana", stockId: "s-banana", portion: 0.5, active: true },
+      { id: "t-morango", name: "Morango", stockId: "s-morango", portion: 40, active: true },
+      { id: "t-leitepo", name: "Leite em pó", stockId: "s-leitepo", portion: 20, active: true },
+      { id: "t-pacoca", name: "Paçoca", stockId: "s-pacoca", portion: 1, active: true },
+      { id: "t-condensado", name: "Leite condensado", stockId: "s-condensado", portion: 30, active: true },
+      { id: "t-nutella", name: "Nutella", stockId: "s-nutella", portion: 30, active: true },
+      { id: "t-ninho", name: "Creme de ninho", stockId: "s-ninho", portion: 30, active: true },
     ],
     stock: [
       { id: "s-acai", name: "Açaí (polpa batida)", unit: "L", qty: 40, min: 10 },
-      { id: "s-copo300", name: "Copo 300 ml", unit: "un", qty: 200, min: 50 },
-      { id: "s-copo500", name: "Copo 500 ml", unit: "un", qty: 200, min: 50 },
-      { id: "s-copo700", name: "Copo 700 ml", unit: "un", qty: 100, min: 30 },
+      { id: "s-copo", name: "Copo", unit: "un", qty: 500, min: 130 },
       { id: "s-granola", name: "Granola", unit: "g", qty: 4000, min: 1000 },
       { id: "s-banana", name: "Banana", unit: "un", qty: 60, min: 15 },
       { id: "s-morango", name: "Morango", unit: "g", qty: 2000, min: 500 },
@@ -88,22 +83,23 @@ export function demoData(): Data {
     const count = day === 0 ? 14 : 14 + Math.floor(rand() * 18);
     const sales: Sale[] = [];
     for (let i = 0; i < count; i++) {
-      const product = rand() < 0.85 ? pick(data.products.slice(0, 3)) : pick(data.products.slice(3));
-      const chosen = product.category === "acai" ? data.toppings.filter(() => rand() < 0.3) : [];
-      let free = product.freeToppings;
-      const toppings = chosen.map((t) => ({ id: t.id, name: t.name, price: !t.premium && free-- > 0 ? 0 : t.price }));
-      const unitPrice = product.price + toppings.reduce((s, t) => s + t.price, 0);
+      const product = rand() < 0.85 ? data.products[0] : pick(data.products.slice(1));
+      const weighed = product.category === "acai";
+      const grams = weighed ? 250 + Math.floor(rand() * 500) : 0;
+      const toppings = weighed ? data.toppings.filter(() => rand() < 0.3).map((t) => ({ id: t.id, name: t.name })) : [];
+      const unitPrice = weighed ? weighedPrice(product.price, grams) : product.price;
       const item: SaleItem = {
         key: `i-${number}`,
         productId: product.id,
         name: product.name,
         category: product.category,
-        qty: rand() < 0.85 ? 1 : 2,
-        basePrice: product.price,
+        qty: weighed || rand() < 0.85 ? 1 : 2,
+        grams,
+        basePrice: unitPrice,
         unitPrice,
         toppings,
         note: "",
-        stockUse: product.stockUse,
+        stockUse: weighed ? weighedStockUse(product.stockUse, grams, (id) => data.stock.find((s) => s.id === id)?.unit) : product.stockUse,
       };
       const total = unitPrice * item.qty;
       const payment = pick<PaymentMethod>(["pix", "pix", "pix", "dinheiro", "debito", "credito"]);

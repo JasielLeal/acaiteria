@@ -6,9 +6,10 @@ import { useIsAdmin } from "@/lib/auth";
 import { PAYMENT, STATUS, dateTime, money } from "@/lib/format";
 import { cancelSale, useData } from "@/lib/store";
 import type { Sale, SaleStatus } from "@/lib/types";
+import { itemName } from "@/lib/weight";
 import { Button, Confirm, Empty, Modal, StatusBadge, cx, toast } from "./ui";
 
-export const itemsLabel = (sale: Sale) => sale.items.map((i) => `${i.qty}× ${i.name}`).join(", ");
+export const itemsLabel = (sale: Sale) => sale.items.map((i) => `${i.qty}× ${itemName(i)}`).join(", ");
 
 export function Receipt({ sale }: { sale: Sale }) {
   const { settings } = useData();
@@ -24,11 +25,11 @@ export function Receipt({ sale }: { sale: Sale }) {
           <li key={i.key} className="py-1">
             <div className="flex justify-between gap-3 font-semibold">
               <span>
-                {i.qty}× {i.name}
+                {i.qty}× {itemName(i)}
               </span>
               <span>{money(i.unitPrice * i.qty)}</span>
             </div>
-            {i.toppings.length > 0 && <p className="text-xs">+ {i.toppings.map((t) => (t.price ? `${t.name} (${money(t.price)})` : t.name)).join(", ")}</p>}
+            {i.toppings.length > 0 && <p className="text-xs">+ {i.toppings.map((t) => t.name).join(", ")}</p>}
             {i.note && <p className="text-xs font-semibold">Obs.: {i.note}</p>}
           </li>
         ))}

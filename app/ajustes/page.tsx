@@ -23,6 +23,7 @@ export default function SettingsPage() {
       ...form,
       shopName: form.shopName.trim() || "Minha açaiteria",
       loyaltyGoal: Math.max(2, form.loyaltyGoal),
+      loyaltyGrams: Math.min(5000, form.loyaltyGrams || 500),
     };
     setForm(next);
     if (await saveSettings(next)) toast("Ajustes salvos");
@@ -54,6 +55,9 @@ export default function SettingsPage() {
             </div>
             {form.loyaltyEnabled && (
               <Field label="Açaís para ganhar um grátis" hint="Mínimo 2.">{(p) => <input {...p} type="number" inputMode="numeric" min="2" max="50" value={form.loyaltyGoal || ""} onChange={(e) => set({ loyaltyGoal: Math.floor(Number(e.target.value)) })} />}</Field>
+            )}
+            {form.loyaltyEnabled && (
+              <Field label="Peso máximo do açaí grátis (g)" hint="O que passar disso é cobrado.">{(p) => <input {...p} type="number" inputMode="numeric" min="1" max="5000" value={form.loyaltyGrams || ""} onChange={(e) => set({ loyaltyGrams: Math.floor(Number(e.target.value)) })} />}</Field>
             )}
             <Button type="submit">Salvar ajustes</Button>
           </form>
@@ -90,7 +94,7 @@ export default function SettingsPage() {
       </div>
 
       {incoming && (
-        <Confirm title="Restaurar este backup?" message={`Os dados atuais serão substituídos por um backup com ${incoming.sales.length} venda(s) e ${incoming.products.length} produto(s).`} action="Substituir dados" onConfirm={async () => { if (await importData(incoming)) { setForm(incoming.settings); toast("Backup restaurado"); } }} onClose={() => setIncoming(null)} />
+        <Confirm title="Restaurar este backup?" message={`Os dados atuais serão substituídos por um backup com ${incoming.sales.length} venda(s) e ${incoming.products.length} produto(s).`} action="Substituir dados" onConfirm={async () => { if (await importData(incoming)) { setForm({ ...incoming.settings, loyaltyGrams: incoming.settings.loyaltyGrams ?? 500 }); toast("Backup restaurado"); } }} onClose={() => setIncoming(null)} />
       )}
       {wiping && (
         <Confirm title="Apagar todos os dados?" message="Não dá para desfazer. Se tiver dúvida, volte e baixe um backup antes." action="Apagar tudo" onConfirm={async () => { const fresh = await resetData("inicial"); if (fresh) { setForm(fresh.settings); toast("Dados apagados"); } }} onClose={() => setWiping(false)} />

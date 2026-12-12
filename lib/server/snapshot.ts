@@ -15,16 +15,16 @@ const salesQuery = (where: string) => `
          s.status, s.attendant, s.session_id as "sessionId", s.customer_id as "customerId", s.customer_name as "customerName",
          s.stamps_delta as "stampsDelta",
          (select coalesce(json_agg(json_build_object(
-             'key', i.key, 'productId', i.product_id, 'name', i.name, 'category', i.category, 'qty', i.qty,
+             'key', i.key, 'productId', i.product_id, 'name', i.name, 'category', i.category, 'qty', i.qty, 'grams', i.grams,
              'basePrice', i.base_price, 'unitPrice', i.unit_price, 'toppings', i.toppings, 'note', i.note,
              'stockUse', i.stock_use) order by i.position), '[]')
             from sale_items i where i.sale_id = s.id) as items
     from sales s where ${where} order by s.created_at, s.number`;
 
 const SETTINGS = `(select row_to_json(t) from (select shop_name as "shopName", daily_goal as "dailyGoal",
-  loyalty_enabled as "loyaltyEnabled", loyalty_goal as "loyaltyGoal" from settings) t)`;
-const PRODUCTS = `select id, name, category, price, free_toppings as "freeToppings", stock_use as "stockUse", active from products`;
-const TOPPINGS = `select id, name, price, premium, stock_id as "stockId", portion, active from toppings`;
+  loyalty_enabled as "loyaltyEnabled", loyalty_goal as "loyaltyGoal", loyalty_grams as "loyaltyGrams" from settings) t)`;
+const PRODUCTS = `select id, name, category, price, stock_use as "stockUse", active from products`;
+const TOPPINGS = `select id, name, stock_id as "stockId", portion, active from toppings`;
 const SESSION = `id, ${ms("r.opened_at")} as "openedAt", r.opened_by as "openedBy"`;
 
 const adminQuery = `select json_build_object(

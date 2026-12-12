@@ -11,7 +11,7 @@ const categories: Record<Category, string> = { acai: "Açaí", bebida: "Bebida",
 
 function ProductEditor({ item, onClose }: { item: Product | null; onClose: () => void }) {
   const { stock } = useData();
-  const [p, setP] = useState<Product>(() => item ?? { id: uid(), name: "", category: "acai", price: 0, freeToppings: 3, stockUse: [], active: true });
+  const [p, setP] = useState<Product>(() => item ?? { id: uid(), name: "", category: "acai", price: 0, stockUse: [], active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Product>) => setP({ ...p, ...patch });
   return (
@@ -36,13 +36,10 @@ function ProductEditor({ item, onClose }: { item: Product | null; onClose: () =>
             </select>
           )}
         </Field>
-        <Field label="Preço" error={tried && !p.price ? "Informe o preço." : undefined}>{(f) => <MoneyInput {...f} value={p.price} onChange={(price) => set({ price })} />}</Field>
-        {p.category === "acai" && (
-          <Field label="Complementos grátis">{(f) => <input {...f} type="number" inputMode="numeric" min="0" max="20" value={p.freeToppings} onChange={(e) => set({ freeToppings: Math.max(0, Math.floor(Number(e.target.value))) })} />}</Field>
-        )}
+        <Field label={p.category === "acai" ? "Preço por kg" : "Preço"} error={tried && !p.price ? "Informe o preço." : undefined}>{(f) => <MoneyInput {...f} value={p.price} onChange={(price) => set({ price })} />}</Field>
         <fieldset>
           <legend className="text-sm font-semibold">Baixa no estoque</legend>
-          <p className="mb-2 text-xs text-muted">O que sai do estoque a cada unidade vendida.</p>
+          <p className="mb-2 text-xs text-muted">{p.category === "acai" ? "Insumo em un (copo, colher) sai 1 vez por venda. Em g, kg, ml ou L, informe quanto sai a cada kg vendido." : "O que sai do estoque a cada unidade vendida."}</p>
           {p.stockUse.map((use, i) => (
             <div key={i} className="mb-2 flex items-center gap-2">
               <select aria-label="Insumo" value={use.stockId} onChange={(e) => set({ stockUse: p.stockUse.map((u, j) => (j === i ? { ...u, stockId: e.target.value } : u)) })} className="min-h-11 min-w-0 flex-1 rounded-2xl border border-line bg-surface px-3">
@@ -64,7 +61,7 @@ function ProductEditor({ item, onClose }: { item: Product | null; onClose: () =>
 
 function ToppingEditor({ item, onClose }: { item: Topping | null; onClose: () => void }) {
   const { stock } = useData();
-  const [t, setT] = useState<Topping>(() => item ?? { id: uid(), name: "", price: 200, premium: false, stockId: null, portion: 30, active: true });
+  const [t, setT] = useState<Topping>(() => item ?? { id: uid(), name: "", stockId: null, portion: 30, active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Topping>) => setT({ ...t, ...patch });
   const unit = stock.find((s) => s.id === t.stockId)?.unit;
@@ -83,11 +80,6 @@ function ToppingEditor({ item, onClose }: { item: Topping | null; onClose: () =>
         }}
       >
         <Field label="Nome" error={tried && !t.name.trim() ? "Informe o nome." : undefined}>{(f) => <input {...f} value={t.name} maxLength={30} onChange={(e) => set({ name: e.target.value })} />}</Field>
-        <Field label="Preço quando cobrado">{(f) => <MoneyInput {...f} value={t.price} onChange={(price) => set({ price })} />}</Field>
-        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
-          <input type="checkbox" className="size-5 accent-accent" checked={t.premium} onChange={(e) => set({ premium: e.target.checked })} />
-          Premium (sempre cobrado)
-        </label>
         <Field label="Insumo do estoque">
           {(f) => (
             <select {...f} value={t.stockId ?? ""} onChange={(e) => set({ stockId: e.target.value || null })}>
@@ -120,7 +112,7 @@ export default function MenuPage() {
     } else if (await removeTopping(item.id)) toast("Complemento excluído", () => saveTopping(item));
   };
   const describe = (item: Product | Topping) => {
-    if ("category" in item) return `${categories[item.category]}${item.category === "acai" ? ` · ${item.freeToppings} complementos grátis` : ""}`;
+    if ("category" in item) return `${categories[item.category]}${item.category === "acai" ? " · vendido no peso" : ""}`;
     const stock = data.stock.find((s) => s.id === item.stockId);
     return stock ? `Usa ${num(item.portion)} ${stock.unit} de ${stock.name}` : "Sem controle de estoque";
   };
@@ -143,7 +135,12 @@ export default function MenuPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className={cx(!item.active && "line-through")}>
                     <h2 className="font-semibold">{item.name}</h2>
-                    <p className="text-xl font-bold tabular-nums">{money(item.price)}</p>
+                    {"price" in item && (
+                      <p className="text-xl font-bold tabular-nums">
+                        {money(item.price)}
+                        {item.category === "acai" && <span className="text-sm font-normal text-muted"> /kg</span>}
+                      </p>
+                    )}
                   </div>
                   <Switch label={`${item.name} disponível para venda`} checked={item.active} onChange={(v) => toggle(item, v)} />
                 </div>
@@ -151,7 +148,6 @@ export default function MenuPage() {
                 <div className="flex items-center gap-1">
                   <span className="mr-auto flex gap-1">
                     {!item.active && <Badge className="bg-warn-soft text-warn">Indisponível</Badge>}
-                    {"premium" in item && item.premium && <Badge className="bg-accent-soft text-accent-text">Premium</Badge>}
                   </span>
                   <IconButton label={`Editar ${item.name}`} onClick={() => ("category" in item ? setProduct(item) : setTopping(item))}><Pencil className="size-4" aria-hidden /></IconButton>
                   <IconButton label={`Excluir ${item.name}`} onClick={() => remove(item)}><Trash2 className="size-4" aria-hidden /></IconButton>

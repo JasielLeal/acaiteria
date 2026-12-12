@@ -11,6 +11,7 @@ import { query, transaction } from "@/lib/server/db";
 import { replaceBusinessData } from "@/lib/server/import";
 import { loadData } from "@/lib/server/snapshot";
 import type { Data, NewSale, Result, State } from "@/lib/types";
+import { MAX_GRAMS, rewardValue, weighedPrice, weighedStockUse } from "@/lib/weight";
 
 const DOWN = "Não foi possível falar com o banco de dados. Verifique a internet e tente de novo.";
 
@@ -154,38 +155,43 @@ export async function removeUser(userId: string) {
 
 // ---------- vendas ----------
 
-type ProductRow = { id: string; name: string; category: "acai" | "bebida" | "outro"; price: number; free_toppings: number; stock_use: { stockId: string; qty: number }[] };
-type ToppingRow = { id: string; name: string; price: number; premium: boolean; stock_id: string | null; portion: number };
+type ProductRow = { id: string; name: string; category: "acai" | "bebida" | "outro"; price: number; stock_use: { stockId: string; qty: number }[] };
+type ToppingRow = { id: string; name: string; stock_id: string | null; portion: number };
 
-/** Preço, cota grátis e baixa de estoque são calculados aqui, a partir do cardápio do banco. */
+/** Preço e baixa de estoque são calculados aqui, a partir do cardápio do banco. */
 async function buildItems(db: PoolClient, input: NewSale["items"]) {
   check(Array.isArray(input) && input.length > 0 && input.length <= 50, "O pedido está vazio.");
   const products = (await db.query<ProductRow>("select * from products where active")).rows;
   const toppings = (await db.query<ToppingRow>("select * from toppings where active")).rows;
+  const units = new Map((await db.query<{ id: string; unit: string }>("select id, unit from stock_items")).rows.map((s) => [s.id, s.unit]));
   return input.map((line, position) => {
     const product = products.find((p) => p.id === line.productId);
     check(product, "Um produto do pedido não está mais disponível.");
+    check(product.price > 0, `Defina o preço de ${product.name} no cardápio.`);
     check(Array.isArray(line.toppingIds) && line.toppingIds.length <= 30 && new Set(line.toppingIds).size === line.toppingIds.length);
-    let free = product.free_toppings;
-    const chosen = line.toppingIds.map((toppingId) => {
+    const weighed = product.category === "acai";
+    const grams = weighed ? int(line.grams, 1, MAX_GRAMS) : 0;
+    // Complementos entram no peso: servem só para estoque e relatório.
+    const chosen = (weighed ? line.toppingIds : []).map((toppingId) => {
       const t = toppings.find((x) => x.id === toppingId);
       check(t, "Um complemento do pedido não está mais disponível.");
-      const isFree = !t.premium && free > 0;
-      if (isFree) free--;
-      return { ...t, charged: isFree ? 0 : t.price };
+      return t;
     });
+    const price = weighed ? weighedPrice(product.price, grams) : product.price;
+    const productUse = weighed ? weighedStockUse(product.stock_use, grams, (stockId) => units.get(stockId)) : product.stock_use;
     return {
       position,
       key: randomUUID(),
       productId: product.id,
       name: product.name,
       category: product.category,
-      qty: int(line.qty, 1, 99),
-      basePrice: product.price,
-      unitPrice: product.price + chosen.reduce((sum, t) => sum + t.charged, 0),
-      toppings: chosen.map((t) => ({ id: t.id, name: t.name, price: t.charged })),
+      qty: weighed ? 1 : int(line.qty, 1, 99),
+      grams,
+      basePrice: price,
+      unitPrice: price,
+      toppings: chosen.map((t) => ({ id: t.id, name: t.name })),
       note: text(line.note, 80),
-      stockUse: [...product.stock_use, ...chosen.flatMap((t) => (t.stock_id ? [{ stockId: t.stock_id, qty: t.portion }] : []))],
+      stockUse: [...productUse, ...chosen.flatMap((t) => (t.stock_id ? [{ stockId: t.stock_id, qty: t.portion }] : []))],
     };
   });
 }
@@ -213,7 +219,7 @@ export async function createSale(input: NewSale) {
       if (repeated.rowCount) return;
 
       const items = await buildItems(db, input.items);
-      const settings = (await db.query<{ loyalty_enabled: boolean; loyalty_goal: number }>("select * from settings")).rows[0];
+      const settings = (await db.query<{ loyalty_enabled: boolean; loyalty_goal: number; loyalty_grams: number }>("select * from settings")).rows[0];
       const payment = oneOf(input.payment, ["pix", "dinheiro", "debito", "credito"]);
 
       let customerId: string | null = null;
@@ -234,7 +240,7 @@ export async function createSale(input: NewSale) {
       let reward = 0;
       if (input.redeem) {
         check(settings.loyalty_enabled && customerId && stamps >= settings.loyalty_goal && cups.length, "Este cliente ainda não pode resgatar.");
-        reward = Math.min(...cups.map((i) => i.basePrice));
+        reward = rewardValue(items, settings.loyalty_grams);
       }
       const manual = int(input.discount);
       check(!manual || user.role === "admin", "Só o administrador pode dar desconto.");
@@ -254,7 +260,10 @@ export async function createSale(input: NewSale) {
         [saleId, subtotal, discount, total, payment, received, user.name, session.id, customerId, customerName, stampsDelta],
       );
       for (const i of items)
-        await db.query("insert into sale_items values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", [saleId, i.position, i.key, i.productId, i.name, i.category, i.qty, i.basePrice, i.unitPrice, JSON.stringify(i.toppings), i.note, JSON.stringify(i.stockUse)]);
+        await db.query(
+          "insert into sale_items (sale_id, position, key, product_id, name, category, qty, grams, base_price, unit_price, toppings, note, stock_use) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+          [saleId, i.position, i.key, i.productId, i.name, i.category, i.qty, i.grams, i.basePrice, i.unitPrice, JSON.stringify(i.toppings), i.note, JSON.stringify(i.stockUse)],
+        );
       await moveStock(db, saleId, -1);
       if (customerId) await db.query("update customers set stamps = greatest(0, stamps + $2) where id = $1", [customerId, stampsDelta]);
     });
@@ -350,9 +359,9 @@ export async function saveProduct(p: Data["products"][number]) {
     check(Array.isArray(p.stockUse) && p.stockUse.length <= 20);
     const stockUse = p.stockUse.map((u) => ({ stockId: id(u.stockId), qty: decimal(u.qty, 0) }));
     await query(
-      `insert into products (id, name, category, price, free_toppings, stock_use, active) values ($1,$2,$3,$4,$5,$6,$7)
-       on conflict (id) do update set name = $2, category = $3, price = $4, free_toppings = $5, stock_use = $6, active = $7`,
-      [id(p.id), name(p.name), oneOf(p.category, ["acai", "bebida", "outro"]), int(p.price), int(p.freeToppings, 0, 20), JSON.stringify(stockUse), !!p.active],
+      `insert into products (id, name, category, price, stock_use, active) values ($1,$2,$3,$4,$5,$6)
+       on conflict (id) do update set name = $2, category = $3, price = $4, stock_use = $5, active = $6`,
+      [id(p.id), name(p.name), oneOf(p.category, ["acai", "bebida", "outro"]), int(p.price), JSON.stringify(stockUse), !!p.active],
     );
   });
 }
@@ -361,9 +370,9 @@ export async function saveTopping(t: Data["toppings"][number]) {
   return run(async () => {
     await requireAdmin();
     await query(
-      `insert into toppings (id, name, price, premium, stock_id, portion, active) values ($1,$2,$3,$4,$5,$6,$7)
-       on conflict (id) do update set name = $2, price = $3, premium = $4, stock_id = $5, portion = $6, active = $7`,
-      [id(t.id), name(t.name), int(t.price), !!t.premium, t.stockId ? id(t.stockId) : null, decimal(t.portion, 0), !!t.active],
+      `insert into toppings (id, name, stock_id, portion, active) values ($1,$2,$3,$4,$5)
+       on conflict (id) do update set name = $2, stock_id = $3, portion = $4, active = $5`,
+      [id(t.id), name(t.name), t.stockId ? id(t.stockId) : null, decimal(t.portion, 0), !!t.active],
     );
   });
 }
@@ -417,7 +426,7 @@ export async function remove(kind: keyof typeof TABLES, itemId: string) {
 export async function saveSettings(s: Data["settings"]) {
   return run(async () => {
     await requireAdmin();
-    await query("update settings set shop_name = $1, daily_goal = $2, loyalty_enabled = $3, loyalty_goal = $4", [name(s.shopName, 30), int(s.dailyGoal), !!s.loyaltyEnabled, int(s.loyaltyGoal, 2, 50)]);
+    await query("update settings set shop_name = $1, daily_goal = $2, loyalty_enabled = $3, loyalty_goal = $4, loyalty_grams = $5", [name(s.shopName, 30), int(s.dailyGoal), !!s.loyaltyEnabled, int(s.loyaltyGoal, 2, 50), int(s.loyaltyGrams, 1, MAX_GRAMS)]);
   });
 }
 

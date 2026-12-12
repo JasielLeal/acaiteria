@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import * as api from "@/app/actions";
 import { toast } from "./toast";
-import type { Data, NewSale, Result, Sale, SaleItem, Session, State } from "./types";
+import type { Data, NewSale, Result, Sale, Session, State } from "./types";
 
 /* Cópia na tela do que está no banco. Toda alteração passa pelo servidor, que devolve os dados novos. */
 
@@ -119,7 +119,3 @@ export function expectedCash(data: Data, session: Session) {
 }
 
 /** Desconto da recompensa de fidelidade: o açaí mais barato do pedido (só o valor base). */
-export function rewardValue(items: SaleItem[]) {
-  const prices = items.filter((i) => i.category === "acai").map((i) => i.basePrice);
-  return prices.length ? Math.min(...prices) : 0;
-}

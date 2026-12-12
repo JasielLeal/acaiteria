@@ -9,8 +9,8 @@ export type Product = {
   id: string;
   name: string;
   category: Category;
+  /** No açaí é o preço do quilo; nos demais, o da unidade. */
   price: number;
-  freeToppings: number;
   stockUse: StockUse[];
   active: boolean;
 };
@@ -18,9 +18,6 @@ export type Product = {
 export type Topping = {
   id: string;
   name: string;
-  price: number;
-  /** Premium é sempre cobrado; os demais só depois da cota grátis. */
-  premium: boolean;
   stockId: string | null;
   portion: number;
   active: boolean;
@@ -34,9 +31,11 @@ export type SaleItem = {
   name: string;
   category: Category;
   qty: number;
+  /** Peso em gramas do açaí; zero em item vendido por unidade. */
+  grams: number;
   basePrice: number;
   unitPrice: number;
-  toppings: { id: string; name: string; price: number }[];
+  toppings: { id: string; name: string }[];
   note: string;
   stockUse: StockUse[];
 };
@@ -93,6 +92,8 @@ export type Settings = {
   dailyGoal: number;
   loyaltyEnabled: boolean;
   loyaltyGoal: number;
+  /** Até quantos gramas o açaí de prêmio sai de graça. */
+  loyaltyGrams: number;
 };
 
 export type Data = {
@@ -113,7 +114,7 @@ export type Data = {
 /** O navegador manda só o que foi escolhido; o servidor calcula os preços. */
 export type NewSale = {
   id: string;
-  items: { productId: string; qty: number; toppingIds: string[]; note: string }[];
+  items: { productId: string; qty: number; grams: number; toppingIds: string[]; note: string }[];
   discount: number;
   payment: PaymentMethod;
   received: number;

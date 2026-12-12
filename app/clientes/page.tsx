@@ -39,13 +39,13 @@ export default function Customers() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Customer | "novo" | null>(null);
   const [removing, setRemoving] = useState<Customer | null>(null);
-  const { loyaltyEnabled, loyaltyGoal } = data.settings;
+  const { loyaltyEnabled, loyaltyGoal, loyaltyGrams } = data.settings;
   const q = query.trim().toLowerCase();
   const list = data.customers.filter((c) => `${c.name} ${c.phone}`.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <>
-      <PageHeader title="Clientes" subtitle={loyaltyEnabled ? `Fidelidade: a cada ${loyaltyGoal} açaís, o próximo sai grátis.` : "Programa de fidelidade desligado."}>
+      <PageHeader title="Clientes" subtitle={loyaltyEnabled ? `Fidelidade: a cada ${loyaltyGoal} açaís, o próximo sai grátis (até ${loyaltyGrams} g).` : "Programa de fidelidade desligado."}>
         <Button onClick={() => setEditing("novo")}><Plus className="size-4" aria-hidden /> Novo cliente</Button>
       </PageHeader>
       <label className="relative mb-4 block max-w-sm">
